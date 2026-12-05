@@ -1,6 +1,7 @@
 // Page navigation with hash routes, so it works when opened from a folder:
 //   #/                     home: the two categories
 //   #/web  #/python        category page: chapter list and projects
+//   #/ap/practice          Python practice page (code box on top, output below)
 //   #/ch01                 chapter (or project) page
 //   #/ch01/lesson/2        lesson page (1-based)
 //   #/ch01/exercise/1      exercise page (1-based); for a project this is a step
@@ -22,7 +23,7 @@
     {
       id: "python", title: "Programming basics", lang: "Python", icon: "Py",
       summary: "Learn the main ideas of programming, step by step, to get ready for AP (Advanced Placement) Computer Science Principles.",
-      chapters: CODESTART.pyChapters, projects: CODESTART.pyProjects,
+      chapters: CODESTART.pyChapters, projects: CODESTART.pyProjects, practice: true,
       projectsIntro: "Six small programs. Do them in this order. Each one adds a few new ideas.",
       done: "Then build six small programs that combine everything."
     },
@@ -36,7 +37,7 @@
     {
       id: "ap", title: "AP Computer Science Principles", lang: "AP pseudocode and Python", icon: "AP",
       summary: "The AP CSP course, Big Idea by Big Idea, with AP-style practice questions. Do Programming basics first.",
-      chapters: CODESTART.apChapters, projects: [], book: "AP Computer Science Principles Premium, 2027",
+      chapters: CODESTART.apChapters, projects: [], practice: true, book: "AP Computer Science Principles Premium, 2027",
       done: "Finish with the Create performance task, exam practice, and a practice test.",
       note: '<strong>Read chapter 8 early.</strong> In the real AP course you build your own program (the Create performance task) ' +
         'during the school year and submit it <em>before</em> the exam. Read <a href="#/ap08">chapter 8</a> before you start your program, ' +
@@ -168,6 +169,10 @@
       '<p class="muted">' + esc(cat.lang) + ". Start at chapter 1. Each chapter has short lessons and exercises. " +
       esc(cat.done) + "</p>" +
       (cat.note ? '<div class="tip">' + cat.note + "</div>" : "") +
+      (cat.practice ?
+        '<ul class="card-list" style="margin-bottom:32px"><li><a class="card" href="#/' + cat.id + '/practice"><span class="num">Py</span>' +
+        '<div class="body"><div class="title">Open the Python practice page</div>' +
+        '<div class="sub">Write Python in the top box. The result shows below it.</div></div></a></li></ul>' : "") +
       '<ul class="card-list">' + chapters + "</ul>" +
       (projects ? "<h2>Projects</h2>" +
         '<p class="muted">' + esc(cat.projectsIntro) + "</p>" +
@@ -435,6 +440,84 @@
     updateAnswerButton();
   }
 
+  // Runs Python code and shows the result in consoleEl: printed text, and a text box for each input().
+  // Disables runBtn and shows stopBtn while the program runs. Returns a function that stops the program.
+  // onDone() is called when the program has ended (also when it was stopped).
+  function runPythonInConsole(code, consoleEl, runBtn, stopBtn, onDone) {
+    var current = null; // the line that print() is writing to
+    consoleEl.innerHTML = "";
+    consoleEl.hidden = false;
+
+    function write(text, cls) {
+      var parts = String(text).split("\n");
+      parts.forEach(function (part, i) {
+        if (i > 0) current = null;
+        if (!part && i === parts.length - 1) return;
+        if (!current) {
+          current = document.createElement("div");
+          current.className = "line " + (cls || "");
+          consoleEl.appendChild(current);
+        }
+        current.textContent += part;
+      });
+      consoleEl.scrollTop = consoleEl.scrollHeight;
+    }
+
+    var printed = false;
+    // input() can be called before PyRunner.run returns, so cancelInput lives outside the run object.
+    var cancelInput = null;
+    var run = PyRunner.run(code, {
+      timeLimitMs: 5000,
+      output: function (t) { printed = true; write(t); },
+      input: function (prompt) {
+        return new Promise(function (resolve, reject) {
+          if (prompt) write(prompt);
+          var box = document.createElement("input");
+          box.type = "text";
+          box.className = "console-input";
+          box.setAttribute("aria-label", "Type your answer, then press Enter");
+          box.setAttribute("autocomplete", "off");
+          box.setAttribute("autocapitalize", "off");
+          (current || consoleEl).appendChild(box);
+          box.focus();
+          box.addEventListener("keydown", function (e) {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            var value = box.value;
+            var typed = document.createElement("span");
+            typed.className = "typed";
+            typed.textContent = value;
+            box.replaceWith(typed);
+            current = null;
+            printed = true;
+            cancelInput = null;
+            resolve(value);
+          });
+          cancelInput = function () { box.remove(); reject(new Error("CODESTART_STOPPED")); };
+        });
+      }
+    });
+
+    runBtn.disabled = true;
+    stopBtn.hidden = false;
+    run.promise.then(function (r) {
+      runBtn.disabled = false;
+      stopBtn.hidden = true;
+      current = null;
+      if (r.error) {
+        var f = PyRunner.friendlyError(r.error);
+        write("⚠ " + f.text + (f.detail ? "  (" + f.detail + ")" : ""), "error");
+      } else if (!printed) {
+        write("(Your program ran, but printed nothing.)", "muted");
+      }
+      if (onDone) onDone();
+    });
+    return function () {
+      if (cancelInput) cancelInput();
+      run.stop();
+    };
+  }
+
   function showExercise(unit, index) {
     var ex = unit.exercises[index];
     if (ex.type === "mc") return showChoiceExercise(unit, index);
@@ -529,82 +612,11 @@
 
     // Python: printed text goes to the console. input() shows a box at the end of the console.
     function runPython() {
-      var stopBtn = document.getElementById("stop");
-      var runBtn = document.getElementById("run");
-      var current = null; // the line that print() is writing to
       if (stopPreview) stopPreview();
-      consoleEl.innerHTML = "";
-      consoleEl.hidden = false;
-
-      function write(text, cls) {
-        var parts = String(text).split("\n");
-        parts.forEach(function (part, i) {
-          if (i > 0) current = null;
-          if (!part && i === parts.length - 1) return;
-          if (!current) {
-            current = document.createElement("div");
-            current.className = "line " + (cls || "");
-            consoleEl.appendChild(current);
-          }
-          current.textContent += part;
-        });
-        consoleEl.scrollTop = consoleEl.scrollHeight;
-      }
-
-      var printed = false;
-      // input() can be called before PyRunner.run returns, so cancelInput lives outside the run object.
-      var cancelInput = null;
-      var run = PyRunner.run(editor.getValue(), {
-        timeLimitMs: 5000,
-        output: function (t) { printed = true; write(t); },
-        input: function (prompt) {
-          return new Promise(function (resolve, reject) {
-            if (prompt) write(prompt);
-            var box = document.createElement("input");
-            box.type = "text";
-            box.className = "console-input";
-            box.setAttribute("aria-label", "Type your answer, then press Enter");
-            box.setAttribute("autocomplete", "off");
-            box.setAttribute("autocapitalize", "off");
-            (current || consoleEl).appendChild(box);
-            box.focus();
-            box.addEventListener("keydown", function (e) {
-              if (e.key !== "Enter") return;
-              e.preventDefault();
-              var value = box.value;
-              var typed = document.createElement("span");
-              typed.className = "typed";
-              typed.textContent = value;
-              box.replaceWith(typed);
-              current = null;
-              printed = true;
-              cancelInput = null;
-              resolve(value);
-            });
-            cancelInput = function () { box.remove(); reject(new Error("CODESTART_STOPPED")); };
-          });
-        }
-      });
-
-      runBtn.disabled = true;
-      stopBtn.hidden = false;
-      var stopThis = function () {
-        if (cancelInput) cancelInput();
-        run.stop();
-      };
+      var stopThis = runPythonInConsole(editor.getValue(), consoleEl,
+        document.getElementById("run"), document.getElementById("stop"),
+        function () { if (stopPreview === stopThis) stopPreview = null; });
       stopPreview = stopThis;
-      run.promise.then(function (r) {
-        if (stopPreview === stopThis) stopPreview = null;
-        runBtn.disabled = false;
-        stopBtn.hidden = true;
-        current = null;
-        if (r.error) {
-          var f = PyRunner.friendlyError(r.error);
-          write("⚠ " + f.text + (f.detail ? "  (" + f.detail + ")" : ""), "error");
-        } else if (!printed) {
-          write("(Your program ran, but printed nothing.)", "muted");
-        }
-      });
     }
 
     function runPreview() {
@@ -761,6 +773,78 @@
     if (isHtml) runPreview();
   }
 
+  // ---- Python practice page --------------------------------------------------------------------
+  // Free practice, with no checks: the code box is at the top and the result is below it.
+
+  var PRACTICE_ID = "ap-python-practice"; // the saved code of the practice page is kept under this id
+  var PRACTICE_START =
+    "# Practice Python here, then press Run (or Ctrl+Enter).\n" +
+    "# The result appears below this box.\n" +
+    "\n" +
+    "scores = [90, 75, 100]\n" +
+    "total = 0\n" +
+    "for score in scores:\n" +
+    "    total = total + score\n" +
+    "print(\"Total:\", total)\n" +
+    "print(\"Average:\", total / len(scores))\n";
+
+  function showPractice(cat) {
+    var saved = Progress.get(PRACTICE_ID).code;
+    var code = typeof saved === "string" ? saved : PRACTICE_START;
+
+    render(
+      '<div class="breadcrumb"><a href="#/">Home</a> › <a href="#/' + cat.id + '">' + esc(cat.title) + "</a> › " +
+        '<a href="#/' + cat.id + '/practice">Python practice</a></div>' +
+      "<h1>Python practice</h1>" +
+      '<p class="muted">Write Python in the top box and press <strong>Run</strong>. The result shows below. ' +
+        "Nothing here is checked, so you can try anything. Your code is saved in this browser. " +
+        "You can use these modules: random, math, time, and string.</p>" +
+      '<div class="editor-wrap" id="editor"></div>' +
+      '<div class="toolbar">' +
+        '<button type="button" class="btn" id="run">▶ Run</button>' +
+        '<button type="button" class="btn secondary" id="stop" hidden>■ Stop</button>' +
+        '<button type="button" class="btn secondary" id="reset">Reset code</button>' +
+      "</div>" +
+      '<h2 class="out-title">Output</h2>' +
+      '<div id="console" class="console" aria-live="polite"><div class="line muted">Press Run to see the result here.</div></div>' +
+      '<div class="actions"><a class="btn secondary" href="#/' + cat.id + '">← Back to ' + esc(cat.title) + "</a></div>",
+      "Python practice"
+    );
+
+    var consoleEl = document.getElementById("console");
+    var saveTimer = null, stopRun = null;
+
+    function saveCode(value) { Progress.update(PRACTICE_ID, { code: value }); }
+
+    var editor = Editor.create(document.getElementById("editor"), code, "py", function (value) {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(function () { saveCode(value); }, 400);
+    });
+    editor.area.rows = 14;
+
+    cleanup = function () {
+      if (saveTimer) { clearTimeout(saveTimer); saveCode(editor.getValue()); }
+      if (stopRun) stopRun();
+    };
+
+    function run() {
+      if (stopRun) stopRun();
+      var stopThis = runPythonInConsole(editor.getValue(), consoleEl,
+        document.getElementById("run"), document.getElementById("stop"),
+        function () { if (stopRun === stopThis) stopRun = null; });
+      stopRun = stopThis;
+    }
+
+    document.getElementById("run").addEventListener("click", run);
+    document.getElementById("stop").addEventListener("click", function () { if (stopRun) stopRun(); });
+    editor.area.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); run(); }
+    });
+    document.getElementById("reset").addEventListener("click", function () {
+      if (confirm("Replace your code with the sample code?")) editor.setValue(PRACTICE_START);
+    });
+  }
+
   // ---- AI tutor --------------------------------------------------------------------------------
 
   function showTutorButtons() {
@@ -810,7 +894,11 @@
     var parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
     if (parts.length === 0) return showHome();
     var cat = CATEGORIES.find(function (c) { return c.id === parts[0]; });
-    if (cat) return parts.length === 1 ? showCategory(cat) : notFound();
+    if (cat) {
+      if (parts.length === 1) return showCategory(cat);
+      if (parts.length === 2 && parts[1] === "practice" && cat.practice) return showPractice(cat);
+      return notFound();
+    }
 
     var unit = findUnit(parts[0]);
     if (!unit || !hasContent(unit)) return notFound();
