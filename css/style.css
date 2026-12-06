@@ -15,6 +15,15 @@
   --code-bg: #f1f1f6;
   --console-bg: #1e1e28;
   --console-text: #e6e6ef;
+  /* Python code colors. Each one has a contrast of at least 4.5:1 on the code box, also on a marked error line. */
+  --tk-kw: #8a2ba8;
+  --tk-str: #0b6e2c;
+  --tk-num: #9a4a00;
+  --tk-com: #5b6677;
+  --tk-bi: #00688b;
+  --tk-fn: #2a56c6;
+  --err-bg: rgba(201, 42, 42, 0.12);
+  --sel-bg: rgba(59, 91, 219, 0.28);
 }
 
 /* Dark colors. The theme button sets data-theme on <html>: "light", "dark", or nothing (Auto = follow the device). */
@@ -37,6 +46,14 @@
     --code-bg: #2a2a38;
     --console-bg: #0f0f15;
     --console-text: #e6e6ef;
+    --tk-kw: #d2a8ff;
+    --tk-str: #a5e08f;
+    --tk-num: #ffb86c;
+    --tk-com: #98a3b8;
+    --tk-bi: #6fd3f0;
+    --tk-fn: #8ea2ff;
+    --err-bg: rgba(255, 135, 135, 0.18);
+    --sel-bg: rgba(142, 162, 255, 0.35);
   }
 }
 
@@ -58,6 +75,14 @@
   --code-bg: #2a2a38;
   --console-bg: #0f0f15;
   --console-text: #e6e6ef;
+  --tk-kw: #d2a8ff;
+  --tk-str: #a5e08f;
+  --tk-num: #ffb86c;
+  --tk-com: #98a3b8;
+  --tk-bi: #6fd3f0;
+  --tk-fn: #8ea2ff;
+  --err-bg: rgba(255, 135, 135, 0.18);
+  --sel-bg: rgba(142, 162, 255, 0.35);
 }
 
 :root[data-theme="light"] { color-scheme: light; }
@@ -307,6 +332,72 @@ pre code { background: none; padding: 0; }
   overflow-x: auto;
 }
 .editor-wrap:focus-within { border-color: var(--accent); }
+
+/* Python code in colors: a colored copy of the text (.code-hl) sits behind a textarea with see-through text.
+   Both must use exactly the same font, size, padding and line height, or the colors drift from the cursor. */
+.code-stack { position: relative; background: var(--card); }
+.code-hl {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.code-hl-in, .code-input-hl {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: normal;
+  font-variant-ligatures: none;
+  tab-size: 2;
+  white-space: pre;
+}
+.code-stack { --gutter: 26px; } /* the space on the left for the line numbers */
+.code-hl-in {
+  padding: 12px 14px 12px calc(14px + var(--gutter));
+  min-width: 100%;
+  width: max-content;
+  color: var(--text);
+  counter-reset: ln;
+}
+.code-input-hl {
+  position: relative;
+  margin: 0;
+  padding-left: calc(14px + var(--gutter));
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text);
+}
+.code-input-hl::selection { background: var(--sel-bg); color: transparent; }
+/* Each line box also covers the padding and the gutter, so a marked line has a band over the full width. */
+.hl-line {
+  position: relative;
+  min-height: 1.5em;
+  margin: 0 -14px 0 calc(-14px - var(--gutter));
+  padding: 0 14px 0 calc(14px + var(--gutter));
+  counter-increment: ln;
+}
+.hl-line::before {
+  content: counter(ln);
+  position: absolute;
+  left: 0;
+  width: calc(var(--gutter) + 6px);
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 24px; /* the same as the code lines (16px x 1.5), so the number stays level with its line */
+}
+.hl-line.hl-err {
+  background: var(--err-bg);
+  box-shadow: inset 4px 0 0 var(--fail);
+  text-decoration: underline wavy var(--fail);
+  text-underline-offset: 4px;
+}
+.tk-kw { color: var(--tk-kw); }
+.tk-str { color: var(--tk-str); }
+.tk-num { color: var(--tk-num); }
+.tk-com { color: var(--tk-com); font-style: italic; }
+.tk-bi { color: var(--tk-bi); }
+.tk-fn { color: var(--tk-fn); }
 
 .symbols {
   display: flex;
