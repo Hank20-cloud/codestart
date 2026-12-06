@@ -136,7 +136,14 @@ var PyRunner = (function () {
     } catch (e) {
       message = String(err);
     }
-    var line = err.traceback && err.traceback.length ? err.traceback[0].lineno : 0;
+    // The first traceback entry can be inside a library file (for example import os), so use the first
+    // entry that belongs to the student's code.
+    var line = 0;
+    (err.traceback || []).some(function (t) {
+      if (t.filename && !/^<stdin>/.test(t.filename)) return false;
+      line = t.lineno || 0;
+      return true;
+    });
     return { name: name, message: message, line: line };
   }
 
@@ -301,6 +308,13 @@ var PyRunner = (function () {
     }).promise.then(function (r) { return makeResult(code, out, prompts, r); });
   }
 
+  // Runs code with no output and no input, only to find out where it fails. time.sleep() does not wait.
+  // Resolves to the R object (see runScripted). A program that calls input() ends there with CODESTART_NO_INPUT.
+  function runQuiet(code) {
+    sleepFast = true;
+    return runScripted(code, [], null).then(function (R) { sleepFast = false; return R; });
+  }
+
   // Runs the exercise checks. Calls done({ ok, passed, total, message, errors, timeout }) like Runner.check.
   // Returns a function that cancels the check; done is then never called.
   function check(exercise, code, done) {
@@ -354,6 +368,8 @@ var PyRunner = (function () {
     check: check,
     sleep: sleep,
     runScripted: runScripted,
+    runQuiet: runQuiet,
+    errorInfo: errorInfo,
     friendlyError: friendlyError,
     stop: function () { if (running) running.stop(); }
   };

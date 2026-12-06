@@ -443,7 +443,11 @@
   // Runs Python code and shows the result in consoleEl: printed text, and a text box for each input().
   // Disables runBtn and shows stopBtn while the program runs. Returns a function that stops the program.
   // onDone() is called when the program has ended (also when it was stopped).
-  function runPythonInConsole(code, consoleEl, runBtn, stopBtn, onDone) {
+  // describe(error, isCancelled) is optional. It is called when the program has ended (error is null if it ran without an error).
+  // It returns a list of { text, cls } to show in the console instead of the usual single error message,
+  // or null (or an empty list) to keep the usual behavior. It can also return a Promise of that list.
+  // isCancelled() is true when the student started another run or pressed Stop while the Promise was not ready.
+  function runPythonInConsole(code, consoleEl, runBtn, stopBtn, onDone, describe) {
     var current = null; // the line that print() is writing to
     consoleEl.innerHTML = "";
     consoleEl.hidden = false;
@@ -498,23 +502,62 @@
       }
     });
 
+    var finished = false, cancelled = false;
+    function isCancelled() { return cancelled; }
     runBtn.disabled = true;
     stopBtn.hidden = false;
     run.promise.then(function (r) {
       runBtn.disabled = false;
       stopBtn.hidden = true;
       current = null;
-      if (r.error) {
+      finished = true;
+      var result = describe ? describe(r.error, isCancelled) : null;
+      if (result && typeof result.then === "function") result.then(function (lines) { show(r, lines); });
+      else show(r, result);
+    });
+
+    function show(r, lines) {
+      if (cancelled) return;
+      if (lines && lines.length) {
+        if (!r.error && !printed) write("(Your program ran, but printed nothing.)", "muted");
+        lines.forEach(function (l) { write(l.text + "\n", l.cls); }); // "\n" so that each problem has its own line
+      } else if (r.error) {
         var f = PyRunner.friendlyError(r.error);
         write("⚠ " + f.text + (f.detail ? "  (" + f.detail + ")" : ""), "error");
       } else if (!printed) {
         write("(Your program ran, but printed nothing.)", "muted");
       }
       if (onDone) onDone();
-    });
+    }
     return function () {
       if (cancelInput) cancelInput();
+      if (finished) cancelled = true;
       run.stop();
+    };
+  }
+
+  // Returns the describe function for runPythonInConsole. It marks every problem in the code box and lists them in the
+  // console. Python stops at the first error, so PyLint also looks for the other mistakes (and for the errors that
+  // come after the first one), so that all can be shown at once. editor must have been created with { highlight: true }.
+  function problemReporter(code, editor) {
+    return function (err, isCancelled) {
+      return PyLint.analyzeAll(code, err, isCancelled).then(function (found) {
+        if (isCancelled()) return [];
+        editor.markErrors(found.map(function (p) { return p.line; }));
+        var cls = err ? "error" : "warn"; // a program that ran without an error only has possible problems
+        var lines = found.map(function (p) {
+          var text = (p.line > 0 ? "Line " + p.line + ": " : "") + p.text;
+          return { text: found.length > 1 || !err ? "• " + text : "⚠ " + text, cls: cls };
+        });
+        if (found.length > 1 || (found.length === 1 && !err)) {
+          var n = found.length, word = n === 1 ? "problem" : "problems";
+          lines.unshift({
+            text: err ? "⚠ I found " + n + " " + word + " in your code:" : "⚠ Your program ran, but I found " + n + " possible " + word + ":",
+            cls: cls
+          });
+        }
+        return lines;
+      });
     };
   }
 
@@ -584,7 +627,7 @@
         clearTimeout(previewTimer);
         previewTimer = setTimeout(runPreview, 700);
       }
-    });
+    }, { highlight: true }); // colors, line numbers and error marks (Python only)
     editor.area.rows = Math.min(24, Math.max(8, code.split("\n").length + 2));
 
     function saveCode(value) {
@@ -613,9 +656,12 @@
     // Python: printed text goes to the console. input() shows a box at the end of the console.
     function runPython() {
       if (stopPreview) stopPreview();
-      var stopThis = runPythonInConsole(editor.getValue(), consoleEl,
+      editor.clearError();
+      var code = editor.getValue();
+      var stopThis = runPythonInConsole(code, consoleEl,
         document.getElementById("run"), document.getElementById("stop"),
-        function () { if (stopPreview === stopThis) stopPreview = null; });
+        function () { if (stopPreview === stopThis) stopPreview = null; },
+        problemReporter(code, editor));
       stopPreview = stopThis;
     }
 
@@ -819,7 +865,7 @@
     var editor = Editor.create(document.getElementById("editor"), code, "py", function (value) {
       clearTimeout(saveTimer);
       saveTimer = setTimeout(function () { saveCode(value); }, 400);
-    });
+    }, { highlight: true });
     editor.area.rows = 14;
 
     cleanup = function () {
@@ -829,9 +875,12 @@
 
     function run() {
       if (stopRun) stopRun();
-      var stopThis = runPythonInConsole(editor.getValue(), consoleEl,
+      editor.clearError();
+      var code = editor.getValue();
+      var stopThis = runPythonInConsole(code, consoleEl,
         document.getElementById("run"), document.getElementById("stop"),
-        function () { if (stopRun === stopThis) stopRun = null; });
+        function () { if (stopRun === stopThis) stopRun = null; },
+        problemReporter(code, editor));
       stopRun = stopThis;
     }
 
